@@ -8,6 +8,8 @@ const { calcular } = require('./fatos');
 const { montarPromptAnalise, limparAnalise, VERIFICACOES } = require('./prompts');
 const { CRITERIOS, TOTAL, ORIENTACOES } = require('./rubrica');
 const { configIA, configDaRequisicao, chamarIA, statusIA } = require('./ia');
+const { assinar, verificar } = require('./assinatura');
+const PORTAL_SECRET = process.env.PORTAL_SECRET || '';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -17,7 +19,10 @@ const VERSAO_PROMPT = 'v1';
 if (process.env.NODE_ENV === 'production' && !APP_PASSWORD) throw new Error('APP_PASSWORD é obrigatória em produção.');
 
 app.use((req, res, next) => {
-  if (!APP_PASSWORD || req.path === '/api/health' || !req.path.startsWith('/api/')) return next();
+  if (!APP_PASSWORD || ['/api/health', '/api/resumo', '/api/portal/entrar'].includes(req.path) || !req.path.startsWith('/api/')) return next();
+  // Entrada pelo Portal das Avaliações: sessão assinada com o segredo compartilhado.
+  const bearer = (req.headers.authorization || '').match(/^Bearer\s+(.+)$/i);
+  if (bearer && PORTAL_SECRET) { const s = verificar(bearer[1], PORTAL_SECRET); if (s && s.origem === 'portal') { req.pessoa = s; return next(); } }
   let usuario = '', senha = '';
   try { [usuario, senha] = Buffer.from((req.headers.authorization || '').replace(/^Basic\s+/i, ''), 'base64').toString('utf8').split(':'); } catch {}
   if (usuario === APP_USERNAME && senha === APP_PASSWORD) return next();
@@ -67,6 +72,24 @@ function acharEst(n, eid) { const e = n.estudantes.find((x) => x.id === eid); if
 const leituraLeve = (l) => (l ? { ...l, conteudo: Object.fromEntries(Object.entries(l.conteudo || {}).map(([k, v]) => [k, { ...v, texto: undefined, caracteres: (v.texto || '').length, amostra: (v.texto || '').slice(0, 1200) }])) } : null);
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, ...statusIA(configIA()), padletApi: padlet.apiConfigurada(), postgresConfigurado: db.usaPostgres(), backupGitHubConfigurado: Boolean(db.statusBackup().configurado) }));
+// ---------- Portal das Avaliações ----------
+const chaveIgual = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y); };
+app.post('/api/portal/entrar', (req, res) => {
+  const p = verificar(req.body?.passe, PORTAL_SECRET);
+  if (!PORTAL_SECRET || !p || p.ferramenta !== 'BC') return res.status(401).json({ erro: 'Passe do portal inválido ou vencido. Abra de novo pelo portal.' });
+  res.json({ sessao: assinar({ email: p.email, nome: p.nome, origem: 'portal' }, PORTAL_SECRET, 12 * 3600), nome: p.nome, email: p.email, ia: p.ia || '' });
+});
+// Resumo para os cartões do portal: só contagens e datas, sem notas nem textos.
+app.get('/api/resumo', async (req, res) => {
+  if (!chaveIgual(req.get('x-portal-chave'), PORTAL_SECRET)) return res.status(401).json({ erro: 'Chave do portal inválida.' });
+  try {
+    const base = await db.ler(); const noites = Object.values(base.noites || {});
+    const ests = noites.flatMap((n) => n.estudantes.map((e) => ({ n, e })));
+    const datas = ests.flatMap(({ e }) => [e.analise?.em, e.aoVivo?.em, e.leitura?.lidoEm]).filter(Boolean).sort();
+    const recente = noites.map((n) => ({ n, em: n.estudantes.map((e) => e.analise?.em || e.aoVivo?.em || '').sort().pop() || n.criadaEm })).sort((a, b) => String(b.em).localeCompare(String(a.em)))[0];
+    res.json({ rotulo: 'Estudantes analisados', contagem: ests.filter(({ e }) => e.analise).length, turmas: noites.map((n) => n.titulo), ultimaGravacao: datas.pop() || '', backupConfigurado: Boolean(db.statusBackup().configurado), backupEm: db.statusBackup().ultimaSincronizacao || '', ultimo: recente ? { texto: recente.n.titulo, em: recente.em } : null });
+  } catch (e) { erro(res, e); }
+});
 app.get('/api/rubrica', (_req, res) => res.json({ criterios: CRITERIOS, total: TOTAL, orientacoes: ORIENTACOES, verificacoes: VERIFICACOES }));
 
 // ---------- bancas (noites) ----------

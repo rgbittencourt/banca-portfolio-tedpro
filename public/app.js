@@ -13,6 +13,22 @@
   let auth = sessionStorage.getItem('bancaAuth') || '';
   let RUBRICA = null;
 
+  // Entrada pelo Portal das Avaliações: troca o passe da URL por uma sessão e limpa o endereço.
+  async function entrarPeloPortal() {
+    const passe = new URLSearchParams(location.search).get('portal');
+    if (!passe) return;
+    history.replaceState(null, '', location.pathname + location.hash);
+    try {
+      const r = await fetch('/api/portal/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passe }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.erro);
+      auth = `Bearer ${d.sessao}`; sessionStorage.setItem('bancaAuth', auth);
+      if (d.ia) try { localStorage.setItem('iaProvedorEscolhido', d.ia); } catch {}
+      sessionStorage.setItem('bancaPessoa', d.nome || d.email);
+      location.reload(); // recarrega já com a IA escolhida no portal
+      return new Promise(() => {});
+    } catch (e) { alert(e.message); }
+  }
   async function api(url, op = {}) {
     const headers = { ...(op.headers || {}), ...(window.SeletorIA ? SeletorIA.cabecalho() : {}) };
     if (auth) headers.Authorization = auth;
@@ -254,5 +270,9 @@
     } catch (e) { erroNaTela(e); }
   }
   window.addEventListener('hashchange', rota);
-  rota();
+  entrarPeloPortal().then(() => {
+    const pessoa = sessionStorage.getItem('bancaPessoa');
+    if (pessoa) { const p = document.querySelector('header .brand p'); if (p) p.innerHTML += ` · <b>${esc(pessoa)}</b> (pelo Portal)`; }
+    rota();
+  });
 })();

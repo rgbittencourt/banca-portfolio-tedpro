@@ -117,3 +117,26 @@ test('fluxo completo: criar banca, importar leitura, analisar, notas ao vivo e r
     assert.strictEqual(busca.length, 1);
   } finally { srv.close(); global.fetch = fetchOriginal; }
 });
+
+test('portal: passe vira sessão, resumo exige a chave', async () => {
+  const { assinar } = require('../assinatura');
+  const segredo = 'z'.repeat(40);
+  process.env.PORTAL_SECRET = segredo;
+  delete require.cache[require.resolve('../server')];
+  process.env.APP_PASSWORD = 'senha-teste';
+  const { app: app2 } = require('../server');
+  const srv = app2.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const passe = assinar({ email: 'p@ifsc.edu.br', nome: 'P', ferramenta: 'BC', ia: 'openai' }, segredo, 60);
+    const r = await fetch(base + '/api/portal/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passe }) });
+    const d = await r.json(); assert.strictEqual(r.status, 200); assert.strictEqual(d.ia, 'openai');
+    assert.strictEqual((await fetch(base + '/api/noites')).status, 401);
+    assert.strictEqual((await fetch(base + '/api/noites', { headers: { Authorization: `Bearer ${d.sessao}` } })).status, 200);
+    assert.strictEqual((await fetch(base + '/api/noites', { headers: { Authorization: `Bearer ${passe}` } })).status, 401); // o passe em si não é sessão
+    const ruim = assinar({ email: 'p@ifsc.edu.br', ferramenta: 'P1' }, segredo, 60);
+    assert.strictEqual((await fetch(base + '/api/portal/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passe: ruim }) })).status, 401);
+    assert.strictEqual((await fetch(base + '/api/resumo')).status, 401);
+    const rs = await (await fetch(base + '/api/resumo', { headers: { 'X-Portal-Chave': segredo } })).json();
+    assert.strictEqual(rs.rotulo, 'Estudantes analisados'); assert.ok(rs.contagem >= 1);
+  } finally { srv.close(); delete process.env.APP_PASSWORD; }
+});

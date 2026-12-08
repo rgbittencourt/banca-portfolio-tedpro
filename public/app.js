@@ -79,7 +79,7 @@
       <td style="white-space:nowrap"><button class="ordem-btn no-print" data-mover="-1" title="Subir">▲</button><b>${e.ordem}º</b><button class="ordem-btn no-print" data-mover="1" title="Descer">▼</button></td>
       <td><select data-bloco style="width:auto;padding:3px 6px"><option value="1" ${e.bloco === 1 ? 'selected' : ''}>Bloco 1</option><option value="2" ${e.bloco === 2 ? 'selected' : ''}>Bloco 2</option></select></td>
       <td><b>${esc(e.nome || '(nome a descobrir)')}</b>${e.tituloTcc ? `<div class="hint">${esc(e.tituloTcc)}</div>` : ''}${e.orientador ? `<div class="hint">Orientação: ${esc(e.orientador)}</div>` : ''}${e.status ? `<div class="proc"><span class="giro"></span>${esc(e.status.etapa)}…</div>` : ''}${e.erroProc ? `<div class="erro-linha">⚠ ${esc(e.erroProc)}</div>` : ''}</td>
-      <td>${bolinhasPs(e)}</td>
+      <td>${bolinhasPs(e)}<div><a class="link-av" href="${esc(e.url)}" target="_blank" rel="noopener" title="${esc(e.url)}">Abrir Padlet ↗</a></div></td>
       <td>${e.veredito ? `<span class="ver ${e.veredito.situacao}">${VEREDITO[e.veredito.situacao]}</span>` : e.analisadoEm ? '' : '<span class="hint">sem análise</span>'}${e.desatualizada ? ' <span class="tag aviso" title="O Padlet foi relido depois da análise">reanalisar</span>' : ''}</td>
       <td>${e.alertas ? `<span class="tag ruim">${e.alertas} alerta(s)</span>` : e.analisadoEm ? '<span class="tag ok">sem alertas</span>' : ''}</td>
       <td><b>${fmt(e.nota.soma)}</b> <span class="hint">(${e.nota.preenchidos}/8)</span>${e.concluida ? ' <span class="tag ok">concluída</span>' : ''}</td>

@@ -35,6 +35,53 @@ function conferirP6(texto) {
   return out;
 }
 
+
+// ---------- identificação (cabeçalho padrão dos PDFs: Nome completo, Número de matrícula, Orientador(a), TÍTULO) ----------
+const juntar = (t) => String(t || '').replace(/\[(?:PDF|texto do post|Google Docs|Google Slides|Google Drive|documento do Office)[^\]]*\]/g, '\n').replace(/[ \t]+/g, ' ').replace(/ *\n[\s]*/g, '\n');
+const capitalizar = (n) => (n === n.toUpperCase() ? n.toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\s(D[aeo]s?|E)\s/g, (m) => m.toLowerCase()) : n);
+const limparValor = (v) => String(v || '').replace(/\s+/g, ' ').replace(/^[:\-–\s]+|[\s.;,]+$/g, '').trim();
+function rotulo(texto, re) {
+  const m = texto.match(re);
+  if (!m) return '';
+  const v = limparValor(m[1]);
+  return v.length >= 3 && !/^(n[úu]mero|matr|orientador|t[íi]tulo|nome)/i.test(v) ? v : '';
+}
+function tituloDe(texto) {
+  const m = texto.match(/\bT[ÍI]TULO(?: DO TRABALHO| DO TCC| DO RELATO)?\s*:?\s*\n?/);
+  if (!m) return '';
+  const linhas = texto.slice(m.index + m[0].length).split('\n');
+  const out = [];
+  for (const l of linhas) {
+    if (/^(resumo|abstract|palavras|introdu|1[ .]|nome|autor|orientador|matr)/i.test(l.trim()) || out.join(' ').length > 380) break;
+    if (l.trim()) out.push(l.trim());
+    if (out.length >= 5) break;
+  }
+  return limparValor(out.join(' '));
+}
+function identificar(leitura) {
+  const ordem = ['P6', 'P1', 'P3', 'P2', 'P4', 'P5'];
+  const textos = ordem.map((id) => [id, juntar(leitura.conteudo?.[id]?.texto)]);
+  const achar = (fn) => { for (const [id, t] of textos) { const v = fn(t); if (v) return { v, de: id }; } return { v: '', de: '' }; };
+  const nome = achar((t) => rotulo(t, /Nome completo\s*:\s*\n?([^\n]{3,120})/i) || rotulo(t, /\bAutora?\s*:\s*([^\n(]{3,120})/i));
+  const mat = achar((t) => rotulo(t, /matr[íi]cula\s*:?\s*\n?(\d{6,14})/i));
+  const ori = achar((t) => rotulo(t, /Orientador(?:\(a\)|a)?\s*:\s*\n?([^\n]{3,120})/i));
+  const tit = achar((t) => tituloDe(t));
+  let nomeV = nome.v, nomeDe = nome.de;
+  if (!nomeV) {
+    const d = String(leitura.descricao || '').match(/20\d\d\s*[-–]\s*([A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\-–\d]{5,80}?)\s*[-–]\s*\d{6,}/);
+    const s = String(leitura.extras?.sobre || '').match(/(?:me chamo|meu nome é|eu sou (?:a |o )?|sou (?:a |o )?)\s*([A-ZÁÉÍÓÚÂÊÔÃÕÇ][\p{L}]+(?:\s+(?:d[aeo]s?\s+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ][\p{L}]+){1,5})/u);
+    if (d) { nomeV = limparValor(d[1]); nomeDe = 'descrição do Padlet'; } else if (s) { nomeV = limparValor(s[1]); nomeDe = 'Sobre mim'; }
+  }
+  const matD = String(leitura.descricao || '').match(/\b(20\d{9})\b/);
+  return {
+    nome: nomeV ? capitalizar(nomeV) : '', nomeDe,
+    matricula: mat.v || (matD ? matD[1] : ''),
+    orientador: ori.v ? capitalizar(ori.v.replace(/^(prof(essor|essora|a|ª|°|º)?\.?\s*)/i, 'Prof. ').replace(/^Prof\. Prof\./, 'Prof.')) : '', orientadorDe: ori.de,
+    titulo: tit.v, tituloDe: tit.de,
+    tituloPadlet: limparValor(leitura.titulo || '')
+  };
+}
+
 const tem = (lista, re) => lista.some((x) => re.test(x));
 // O que se espera ver em cada P do Padlet.
 function esperado(id, c) {
@@ -78,7 +125,10 @@ function calcular(leitura) {
   }
   if (!extras.sobre) alertas.push({ nivel: 'baixo', texto: 'Sem seção "Sobre mim" no Padlet.' });
   for (const [id, v] of Object.entries(coerenciaLexical)) if (v !== null && v < 12 && conteudo[id]?.texto.length > 1500) alertas.push({ nivel: 'medio', texto: `${id} usa pouco do vocabulário do desafio da P1 (${v}%): confira se o foco se manteve.` });
-  return { ps, completas: ps.filter((x) => x.completo).length, presentes: ps.filter((x) => x.presente).length, pergunta, coerenciaLexical, p6, ia, temSobreMim: Boolean(extras.sobre), temFinalizacao: Boolean(extras.finalizacao), alertas };
+  const identificacao = identificar(leitura);
+  if (identificacao.titulo && identificacao.tituloPadlet && sobreposicao(identificacao.titulo, identificacao.tituloPadlet) !== null && sobreposicao(identificacao.titulo, identificacao.tituloPadlet) < 0.3) alertas.push({ nivel: 'baixo', texto: `O título do Padlet ("${identificacao.tituloPadlet.slice(0, 80)}") é diferente do título da ${identificacao.tituloDe} ("${identificacao.titulo.slice(0, 80)}").` });
+  if (!identificacao.titulo && conteudo.P6?.posts) alertas.push({ nivel: 'medio', texto: 'Não encontrei o título do trabalho no cabeçalho da P6 ("TÍTULO:").' });
+  return { identificacao, ps, completas: ps.filter((x) => x.completo).length, presentes: ps.filter((x) => x.presente).length, pergunta, coerenciaLexical, p6, ia, temSobreMim: Boolean(extras.sobre), temFinalizacao: Boolean(extras.finalizacao), alertas };
 }
 
-module.exports = { calcular, conferirP6, perguntaDesafio, sobreposicao, NOMES_P };
+module.exports = { identificar, calcular, conferirP6, perguntaDesafio, sobreposicao, NOMES_P };

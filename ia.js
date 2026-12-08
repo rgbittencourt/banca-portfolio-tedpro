@@ -123,9 +123,16 @@ async function chamarIA(prompt, temperatura = 0.2, opcoes = {}) {
   const cfg = opcoes.config || configIA(opcoes.env);
   const f = opcoes.fetch || fetch;
   if (!cfg.configurada) throw new Error(`${cfg.variavelChave} não configurada no servidor.`);
-  return cfg.provedor === 'anthropic'
-    ? chamarAnthropic(cfg, prompt, temperatura, f)
-    : chamarOpenAI(cfg, prompt, temperatura, f);
+  // Limite de uso (429) ou serviço sobrecarregado (5xx): espera e tenta de novo, até 3 vezes.
+  for (let tentativa = 0; ; tentativa++) {
+    try {
+      return await (cfg.provedor === 'anthropic' ? chamarAnthropic(cfg, prompt, temperatura, f) : chamarOpenAI(cfg, prompt, temperatura, f));
+    } catch (e) {
+      const transitorio = /\((429|500|502|503|504|529)\)/.test(e.message) || /fetch failed|ECONNRESET|socket/i.test(e.message);
+      if (!transitorio || tentativa >= 3 || opcoes.semRepetir) throw e;
+      await new Promise((r) => setTimeout(r, (opcoes.esperaMs ?? 20000) * (tentativa + 1)));
+    }
+  }
 }
 
 // Provedores com chave configurada, para o seletor da tela.

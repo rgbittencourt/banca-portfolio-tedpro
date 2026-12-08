@@ -37,10 +37,11 @@ ${ORIENTACOES.map((o) => `- ${o}`).join('\n')}
 ## Rubrica oficial (10 pontos)
 ${rubrica}
 
-## Estudante
-Nome informado: ${est.nome || '(não informado: identifique pelo Padlet)'}
-Orientador(a) informado: ${est.orientador || '(não informado)'}
-Título do TCC informado: ${est.tituloTcc || '(não informado)'}
+## Estudante (identificação lida do cabeçalho padrão dos PDFs: Nome completo, Orientador(a), TÍTULO)
+Nome: ${est.nome || '(não identificado)'}
+Matrícula: ${est.matricula || '(não identificada)'}
+Orientador(a): ${est.orientador || '(não identificado)'}
+Título do trabalho: ${est.tituloTcc || '(não identificado)'}
 Padlet: ${est.url}
 Título do Padlet: ${leitura.titulo || ''} · Descrição: ${leitura.descricao || ''}
 Seções do Padlet: ${(leitura.secoes || []).map((s) => s.titulo).join(' | ')}
@@ -68,7 +69,7 @@ ${ORDEM_P.map((id) => blocoP(id, leitura.conteudo[id])).join('\n\n')}
 
 ## Responda com este JSON (todas as chaves; listas podem ser vazias)
 {
- "estudante": {"nome": "nome completo do estudante como aparece no Padlet", "titulo_tcc": "título do trabalho (da P6, se houver)", "orientador_citado": "orientador(a) mencionado no Padlet ou vazio"},
+ "estudante": {"nome": "SÓ o nome completo, sem comentários", "titulo_tcc": "SÓ o título do trabalho (cabeçalho da P6, senão da P1), exatamente como escrito, sem comentários; vazio se não houver", "orientador_citado": "SÓ o nome do orientador(a), sem comentários; vazio se não houver"},
  "desafio": {"pergunta": "pergunta-desafio", "publico": "", "contexto": "", "transformacao": "o que pretende transformar", "solucoes": "ideias de solução/proposta"},
  "sintese": "4 a 6 frases: do que trata o portfólio, o percurso e a qualidade geral",
  "veredito": {"situacao": "solido | adequado | fragil | critico", "frase": "uma frase que resume a impressão para a banca"},
@@ -84,11 +85,13 @@ ${ORDEM_P.map((id) => blocoP(id, leitura.conteudo[id])).join('\n\n')}
  "alertas_pre_banca": [{"texto": "", "contatar": "orientador | coordenação"}],
  "nao_verificado": ["itens que não puderam ser lidos e precisam ser vistos/ouvidos"]
 }
-A lista "rubrica" deve ter C1 a C8, nesta ordem. "verificacoes" deve ter V1 a V10. "fio" deve ter P1 a P6.`;
+Use a identificação acima: não a invente nem a comente nos campos de "estudante". A lista "rubrica" deve ter C1 a C8, nesta ordem. "verificacoes" deve ter V1 a V10. "fio" deve ter P1 a P6.`;
 }
 
 // ---------- limpeza ----------
 const txt = (v, n = 3000) => String(v ?? '').replace(/\s*—\s*/g, ', ').trim().slice(0, n);
+// Campos de identificação: descarta comentários da IA ("não identificado", observações entre parênteses).
+const soValor = (v, n) => { const t = txt(v, n).replace(/\s*\([^)]*(?:consta|citad|leu|automa|identific|não|PDF|Padlet)[^)]*\)\s*/gi, ' ').trim(); return /^(não|nao|n\/a|sem |desconhecid|indefinid)/i.test(t) || /não (foi )?identificad|não lid/i.test(t) ? '' : t; };
 const lista = (v) => (Array.isArray(v) ? v : []);
 const psValidas = (v) => lista(v).map((p) => String(p).toUpperCase().replace(/\s/g, '')).filter((p) => ORDEM_P.includes(p));
 const um = (v, opcoes, padrao) => { const s = String(v || '').toLowerCase().trim(); return opcoes.includes(s) ? s : padrao; };
@@ -108,7 +111,7 @@ function limparAnalise(b) {
   const perguntas = lista(b.perguntas).map((p, i) => ({ pergunta: txt(p.pergunta, 700), porque: txt(p.porque, 700), boa_resposta: txt(p.boa_resposta, 700), ps: psValidas(p.ps), prioridade: Math.min(3, Math.max(1, Number(p.prioridade) || (i < 2 ? 1 : i < 5 ? 2 : 3))) })).filter((p) => p.pergunta).slice(0, 10).sort((a, b2) => a.prioridade - b2.prioridade);
   const e = b.estudante || {}, d = b.desafio || {}, f = b.fala || {}, p6 = b.p6_biblioteca || {};
   return {
-    estudante: { nome: txt(e.nome, 160), titulo_tcc: txt(e.titulo_tcc, 400), orientador_citado: txt(e.orientador_citado, 160) },
+    estudante: { nome: soValor(e.nome, 160), titulo_tcc: soValor(e.titulo_tcc, 400), orientador_citado: soValor(e.orientador_citado, 160) },
     desafio: { pergunta: txt(d.pergunta, 600), publico: txt(d.publico, 500), contexto: txt(d.contexto, 800), transformacao: txt(d.transformacao, 600), solucoes: txt(d.solucoes, 800) },
     sintese: txt(b.sintese, 2500),
     veredito: { situacao: um(b.veredito?.situacao, ['solido', 'adequado', 'fragil', 'critico'], 'adequado'), frase: txt(b.veredito?.frase, 400) },

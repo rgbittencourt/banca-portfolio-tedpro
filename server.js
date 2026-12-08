@@ -26,7 +26,7 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '8mb' }));
 app.use((req, _res, next) => { req.ia = configDaRequisicao(req); next(); });
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { etag: true, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 
 const novoId = () => crypto.randomBytes(5).toString('hex');
 const hash = (o) => crypto.createHash('sha1').update(JSON.stringify(o)).digest('hex').slice(0, 16);
@@ -42,16 +42,22 @@ function lerLinhas(texto) {
     return { url, nome: resto[0] || '', orientador: (resto[1] || '').replace(/^orient\w*\s*:?\s*/i, '') };
   }).filter((x) => x.url);
 }
-const novoEstudante = (x, ordem) => ({ id: novoId(), nome: curto(x.nome, 160), url: curto(x.url, 600), orientador: curto(x.orientador, 160), tituloTcc: '', ordem, bloco: 1, leitura: null, fatos: null, analise: null, aoVivo: null, criadoEm: new Date().toISOString() });
+const novoEstudante = (x, ordem) => ({ id: novoId(), nome: curto(x.nome, 160), nomeDigitado: Boolean(x.nome), url: curto(x.url, 600), orientador: curto(x.orientador, 160), tituloTcc: '', ordem, bloco: 1, leitura: null, fatos: null, analise: null, aoVivo: null, criadoEm: new Date().toISOString() });
 
 function blocosPadrao(n) { n.estudantes.sort((a, b) => a.ordem - b.ordem); const meio = Math.ceil(n.estudantes.length / 2); n.estudantes.forEach((e, i) => { e.ordem = i + 1; if (!n.blocosManuais) e.bloco = i < meio ? 1 : 2; }); }
 const notaTotal = (e) => {
   const v = CRITERIOS.map((c) => { const ao = e.aoVivo?.notas?.[c.id]; if (ao !== undefined && ao !== null && ao !== '') return Number(ao); const s = e.analise?.conteudo?.rubrica?.find((r) => r.id === c.id)?.sugestao; return s ?? null; });
   return { soma: v.reduce((a, x) => a + (x || 0), 0), preenchidos: v.filter((x) => x !== null).length };
 };
+// Ordem de preferência: o que o professor digitou > cabeçalho dos PDFs (Nome completo, Orientador(a), TÍTULO) > leitura da IA.
+function identidade(e) {
+  const a = e.analise?.conteudo?.estudante || {}, i = e.fatos?.identificacao || {};
+  return { nome: e.nome || i.nome || a.nome || '', orientador: e.orientador || i.orientador || a.orientador_citado || '', tituloTcc: e.tituloTcc || i.titulo || a.titulo_tcc || '', matricula: i.matricula || '', tituloPadlet: i.tituloPadlet || e.leitura?.titulo || '' };
+}
 function resumo(e) {
   const a = e.analise?.conteudo;
-  return { id: e.id, ordem: e.ordem, bloco: e.bloco, nome: e.nome || a?.estudante?.nome || '', url: e.url, orientador: e.orientador || a?.estudante?.orientador_citado || '', tituloTcc: e.tituloTcc || a?.estudante?.titulo_tcc || '',
+  return { id: e.id, ordem: e.ordem, bloco: e.bloco, ...identidade(e), url: e.url,
+    status: e.status || null, erroProc: e.erroProc || '',
     lidoEm: e.leitura?.lidoEm || '', erroLeitura: e.erroLeitura || '', presentes: e.fatos?.presentes ?? null, completas: e.fatos?.completas ?? null, alertas: (e.fatos?.alertas || []).filter((x) => x.nivel === 'alto').length + (a?.alertas_pre_banca?.length || 0),
     analisadoEm: e.analise?.em || '', desatualizada: Boolean(e.analise && e.leitura && e.analise.hashLeitura !== hash({ l: e.leitura, v: VERSAO_PROMPT })), veredito: a?.veredito || null, nota: notaTotal(e), concluida: Boolean(e.aoVivo?.concluida) };
 }
@@ -125,59 +131,108 @@ app.delete('/api/noites/:id/estudantes/:eid', async (req, res) => {
 });
 
 // Lê o Padlet (ou usa a leitura importada), baixa os documentos e calcula as conferências.
-async function processarLeitura(req, bruto) {
+async function processarLeitura(nid, eid, bruto) {
   const org = padlet.organizar(bruto);
   if (!org || !org.totalPosts) throw falha('O Padlet foi aberto, mas não encontrei posts publicados.', 422);
   const { conteudo, extras } = await padlet.lerConteudo(org);
   const leitura = { titulo: org.titulo, descricao: org.descricao, secoes: org.secoes, totalPosts: org.totalPosts, conteudo, extras, lidoEm: new Date().toISOString(), origem: bruto.origem || 'importado' };
   const fatos = calcular(leitura);
-  await db.alterar((base) => { const e = acharEst(base.noites[req.params.id], req.params.eid); e.leitura = leitura; e.fatos = fatos; e.erroLeitura = ''; });
+  await db.alterar((base) => { const e = acharEst(base.noites[nid], eid); e.leitura = leitura; e.fatos = fatos; e.erroLeitura = ''; });
   return { leitura, fatos };
 }
-app.post('/api/noites/:id/estudantes/:eid/ler', async (req, res) => {
+async function lerEstudante(nid, eid) {
+  const e = acharEst(await acharNoite(nid), eid);
+  let bruto;
+  try { bruto = await padlet.lerPadlet(e.url); }
+  catch (x) { throw falha(`Não consegui abrir o Padlet: ${x.message} Peça para deixar o Padlet visível para quem tem o link, ou importe a leitura feita pelo Claude.`, 422); }
+  return processarLeitura(nid, eid, bruto);
+}
+async function analisarEstudante(nid, eid, cfg, forcar) {
+  if (!cfg.configurada) throw falha(`${cfg.variavelChave} não configurada: a análise precisa de IA.`, 401);
+  const e = acharEst(await acharNoite(nid), eid);
+  if (!e.leitura) throw falha('Leia o Padlet antes de analisar.');
+  const hl = hash({ l: e.leitura, v: VERSAO_PROMPT });
+  if (e.analise && e.analise.hashLeitura === hl && !forcar) return;
+  const bruto = await chamarIA(montarPromptAnalise({ ...e, ...identidade(e) }, e.leitura, e.fatos), 0.2, { config: cfg });
+  const analise = { conteudo: limparAnalise(bruto), em: new Date().toISOString(), modelo: `${cfg.nome} · ${cfg.modelo}`, hashLeitura: hl };
+  await db.alterar((base) => { acharEst(base.noites[nid], eid).analise = analise; });
+}
+
+// ---------- fila em segundo plano ----------
+// A análise de um portfólio leva de 1 a 3 minutos: mais que o tempo que a conexão do navegador espera.
+// Por isso o trabalho roda no servidor, dois estudantes por vez, e a tela só acompanha a situação.
+const SIMULTANEOS = Number(process.env.ANALISES_SIMULTANEAS) || 2;
+const fila = []; let ativos = 0;
+const marcar = (nid, eid, campos) => db.alterar((base) => { const e = base.noites[nid]?.estudantes.find((x) => x.id === eid); if (e) Object.assign(e, campos); }).catch(() => {});
+function bombear() {
+  while (ativos < SIMULTANEOS && fila.length) {
+    const t = fila.shift(); ativos++;
+    (async () => {
+      try {
+        const e = acharEst(await acharNoite(t.nid), t.eid);
+        if (t.ler || !e.leitura) { await marcar(t.nid, t.eid, { status: { etapa: 'lendo o Padlet e os documentos', desde: new Date().toISOString() } }); await lerEstudante(t.nid, t.eid); }
+        await marcar(t.nid, t.eid, { status: { etapa: 'analisando o portfólio', desde: new Date().toISOString() } });
+        await analisarEstudante(t.nid, t.eid, t.cfg, t.forcar);
+        await marcar(t.nid, t.eid, { status: null, erroProc: '' });
+      } catch (x) { console.error('Processamento', t.eid, x.message); await marcar(t.nid, t.eid, { status: null, erroProc: x.message }); }
+      finally { ativos--; bombear(); }
+    })();
+  }
+}
+async function enfileirar(nid, ids, { ler, forcar, cfg }) {
+  const n = await acharNoite(nid);
+  const novos = ids.filter((eid) => n.estudantes.some((e) => e.id === eid) && !fila.some((t) => t.eid === eid));
+  await db.alterar((base) => { for (const eid of novos) { const e = acharEst(base.noites[nid], eid); e.status = { etapa: 'na fila', desde: new Date().toISOString() }; e.erroProc = ''; } });
+  for (const eid of novos) fila.push({ nid, eid, ler, forcar, cfg });
+  bombear();
+  return novos.length;
+}
+// Ao reiniciar, o que estava em andamento foi interrompido.
+// Também atualiza dados antigos: identificação pelo cabeçalho e campos que a IA tinha preenchido com comentários.
+db.alterar((base) => {
+  for (const n of Object.values(base.noites || {})) for (const e of n.estudantes || []) {
+    if (e.status) { e.status = null; e.erroProc = 'Interrompido porque o servidor reiniciou. Clique em ↻ para refazer.'; }
+    const a = e.analise?.conteudo?.estudante || {};
+    if (e.tituloTcc && e.tituloTcc === a.titulo_tcc) e.tituloTcc = '';
+    if (e.orientador && e.orientador === a.orientador_citado) e.orientador = '';
+    if (e.nome && e.nome === a.nome && !e.nomeDigitado) e.nome = '';
+    if (e.leitura?.conteudo && !e.fatos?.identificacao) { try { e.fatos = calcular(e.leitura); } catch {} }
+  }
+}).catch((x) => console.error('Atualização dos dados:', x.message));
+
+app.post('/api/noites/:id/processar', async (req, res) => {
   try {
-    const n = await acharNoite(req.params.id); const e = acharEst(n, req.params.eid);
-    let bruto;
-    try { bruto = await padlet.lerPadlet(e.url); }
-    catch (x) {
-      const msg = `${x.message} Peça ao estudante (ou ao orientador) para deixar o Padlet visível para quem tem o link, ou importe a leitura feita pelo Claude.`;
-      await db.alterar((base) => { acharEst(base.noites[req.params.id], req.params.eid).erroLeitura = msg; });
-      throw falha(msg, 422);
-    }
-    const { fatos } = await processarLeitura(req, bruto);
-    res.json({ ok: true, presentes: fatos.presentes, completas: fatos.completas });
+    const n = await acharNoite(req.params.id);
+    const modo = req.body?.modo || 'pendentes';
+    let ids = Array.isArray(req.body?.ids) ? req.body.ids : n.estudantes.map((e) => e.id);
+    if (modo === 'pendentes') ids = ids.filter((eid) => { const e = n.estudantes.find((x) => x.id === eid); return e && (!e.analise || !e.leitura || e.erroProc); });
+    const total = await enfileirar(req.params.id, ids, { ler: modo !== 'analisar', forcar: modo !== 'pendentes', cfg: req.ia });
+    res.json({ enfileirados: total });
   } catch (e) { erro(res, e); }
 });
 app.post('/api/noites/:id/estudantes/:eid/importar', async (req, res) => {
   try {
-    const n = await acharNoite(req.params.id); acharEst(n, req.params.eid);
+    acharEst(await acharNoite(req.params.id), req.params.eid);
     let bruto = req.body?.conteudo;
     if (typeof bruto === 'string') { try { bruto = JSON.parse(bruto); } catch { throw falha('O conteúdo colado não é um JSON válido.'); } }
     if (!bruto) throw falha('Cole o JSON da leitura do Padlet.');
-    const { fatos } = await processarLeitura(req, bruto);
-    res.json({ ok: true, presentes: fatos.presentes, completas: fatos.completas });
+    await processarLeitura(req.params.id, req.params.eid, bruto);
+    await enfileirar(req.params.id, [req.params.eid], { ler: false, forcar: true, cfg: req.ia });
+    res.json({ ok: true });
   } catch (e) { erro(res, e); }
 });
-app.post('/api/noites/:id/estudantes/:eid/analisar', async (req, res) => {
+// Busca de estudantes em todas as bancas.
+app.get('/api/estudantes', async (req, res) => {
   try {
-    if (!req.ia.configurada) throw falha(`${req.ia.variavelChave} não configurada: a análise precisa de IA.`, 401);
-    const n = await acharNoite(req.params.id); const e = acharEst(n, req.params.eid);
-    if (!e.leitura) throw falha('Leia o Padlet antes de analisar.');
-    const hl = hash({ l: e.leitura, v: VERSAO_PROMPT });
-    if (e.analise && e.analise.hashLeitura === hl && !req.body?.forcar) return res.json(pacote(e));
-    const bruto = await chamarIA(montarPromptAnalise(e, e.leitura, e.fatos), 0.2, { config: req.ia });
-    const analise = { conteudo: limparAnalise(bruto), em: new Date().toISOString(), modelo: `${req.ia.nome} · ${req.ia.modelo}`, hashLeitura: hl };
-    const atualizado = await db.alterar((base) => {
-      const x = acharEst(base.noites[req.params.id], req.params.eid);
-      x.analise = analise;
-      // completa nome e título se estavam vazios
-      if (!x.nome && analise.conteudo.estudante.nome) x.nome = analise.conteudo.estudante.nome;
-      if (!x.tituloTcc && analise.conteudo.estudante.titulo_tcc) x.tituloTcc = analise.conteudo.estudante.titulo_tcc;
-      if (!x.orientador && analise.conteudo.estudante.orientador_citado) x.orientador = analise.conteudo.estudante.orientador_citado;
-      return x;
-    });
-    res.json(pacote(atualizado));
-  } catch (e) { erro(res, e, 502); }
+    const q = String(req.query.q || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    const base = await db.ler(); const out = [];
+    for (const n of Object.values(base.noites)) for (const e of n.estudantes) {
+      const r = resumo(e);
+      const alvo = `${r.nome} ${r.tituloTcc} ${r.orientador} ${r.matricula}`.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      if (!q || alvo.includes(q)) out.push({ noite: n.id, noiteTitulo: n.titulo, data: n.data, ...r });
+    }
+    res.json(out.slice(0, 200));
+  } catch (e) { erro(res, e); }
 });
 // Anotações e notas durante a banca.
 app.put('/api/noites/:id/estudantes/:eid/aovivo', async (req, res) => {
@@ -195,7 +250,7 @@ app.put('/api/noites/:id/estudantes/:eid/aovivo', async (req, res) => {
 app.get('/api/noites/:id/roteiro', async (req, res) => {
   try {
     const n = await acharNoite(req.params.id);
-    const blocos = [1, 2].map((b) => ({ bloco: b, estudantes: n.estudantes.filter((e) => e.bloco === b).sort((x, y) => x.ordem - y.ordem).map((e) => { const a = e.analise?.conteudo; const feitas = e.aoVivo?.perguntasFeitas || []; return { id: e.id, ordem: e.ordem, nome: e.nome || a?.estudante?.nome || '(sem nome)', titulo: e.tituloTcc || a?.estudante?.titulo_tcc || '', fala: a?.fala || null, perguntaPrincipal: a?.perguntas?.[0]?.pergunta || '', reserva: a?.perguntas?.slice(1, 3).map((p) => p.pergunta) || [], anotacoes: e.aoVivo?.anotacoes || '', feitas, nota: notaTotal(e) }; }) })).filter((b) => b.estudantes.length);
+    const blocos = [1, 2].map((b) => ({ bloco: b, estudantes: n.estudantes.filter((e) => e.bloco === b).sort((x, y) => x.ordem - y.ordem).map((e) => { const a = e.analise?.conteudo; const feitas = e.aoVivo?.perguntasFeitas || []; return { id: e.id, ordem: e.ordem, nome: identidade(e).nome || '(sem nome)', titulo: identidade(e).tituloTcc, fala: a?.fala || null, perguntaPrincipal: a?.perguntas?.[0]?.pergunta || '', reserva: a?.perguntas?.slice(1, 3).map((p) => p.pergunta) || [], anotacoes: e.aoVivo?.anotacoes || '', feitas, nota: notaTotal(e) }; }) })).filter((b) => b.estudantes.length);
     res.json({ titulo: n.titulo, data: n.data, blocos });
   } catch (e) { erro(res, e); }
 });

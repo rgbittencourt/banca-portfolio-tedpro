@@ -15,6 +15,18 @@ const { limparAnalise } = require('../prompts');
 const { app, lerLinhas } = require('../server');
 const exemplo = require('../scripts/padlet-exemplo');
 
+test('lê texto de .docx (pacote zip com XML)', () => {
+  const zlib = require('zlib');
+  const xml = Buffer.from('<w:document><w:body><w:p><w:r><w:t>Nome completo: Fulano de Tal</w:t></w:r></w:p><w:p><w:r><w:t>T&#205;TULO: Teste</w:t></w:r></w:p></w:body></w:document>');
+  const comp = zlib.deflateRawSync(xml), nome = Buffer.from('word/document.xml');
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(comp.length, 18); local.writeUInt32LE(xml.length, 22); local.writeUInt16LE(nome.length, 26);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10); central.writeUInt32LE(comp.length, 20); central.writeUInt32LE(xml.length, 24); central.writeUInt16LE(nome.length, 28); central.writeUInt32LE(0, 42);
+  const inicioCentral = 30 + nome.length + comp.length;
+  const fim = Buffer.alloc(22); fim.writeUInt32LE(0x06054b50, 0); fim.writeUInt16LE(1, 8); fim.writeUInt16LE(1, 10); fim.writeUInt32LE(46 + nome.length, 12); fim.writeUInt32LE(inicioCentral, 16);
+  const buf = Buffer.concat([local, nome, comp, central, nome, fim]);
+  assert.strictEqual(require('../office').textoOffice(buf), 'Nome completo: Fulano de Tal\nTÍTULO: Teste');
+});
+
 test('lê as linhas coladas com link, nome e orientador em qualquer ordem', () => {
   const l = lerLinhas('1º Denise Botelho Lage ; https://padlet.com/denise/tcc-abc123 ; Orientador: Luís\nhttps://padlet.com/x/y-zz9 - Emanoel Protasio\n\nsem link aqui');
   assert.strictEqual(l.length, 2);
@@ -84,7 +96,12 @@ test('fluxo completo: criar banca, importar leitura, analisar, notas ao vivo e r
     const eid = n.estudantes[0].id;
     global.fetch = ((anterior) => async (url, op) => (/padlet|youtu|spotify|gemini/.test(String(url)) ? new Response('', { status: 403 }) : anterior(url, op)))(global.fetch);
     await j(`/api/noites/${id}/estudantes/${eid}/importar`, 'POST', { conteudo: JSON.stringify(exemplo) });
-    const est = await j(`/api/noites/${id}/estudantes/${eid}/analisar`, 'POST', {});
+    let est;
+    for (let k = 0; k < 50; k++) { est = await j(`/api/noites/${id}/estudantes/${eid}`); if (est.analisadoEm || est.erroProc) break; await new Promise((r) => setTimeout(r, 100)); }
+    assert.strictEqual(est.erroProc, '');
+    assert.strictEqual(est.matricula, '20261400054');
+    assert.strictEqual(est.orientador, 'Prof. Luís Lindner');
+    assert.strictEqual(est.tituloTcc, 'Formação docente para o uso do Canva no planejamento coletivo');
     assert.match(promptEnviado, /AVALIADOR CONVIDADO/);
     assert.match(promptEnviado, /Planeja Junto/);
     assert.strictEqual(est.nome, 'Denise Botelho Lage');
@@ -94,8 +111,9 @@ test('fluxo completo: criar banca, importar leitura, analisar, notas ao vivo e r
     const rot = await j(`/api/noites/${id}/roteiro`);
     assert.strictEqual(rot.blocos[0].estudantes[0].fala.texto, 'Denise, parabéns pelo percurso.');
     // análise em cache: mesma leitura, sem nova chamada
-    promptEnviado = '';
-    await j(`/api/noites/${id}/estudantes/${eid}/analisar`, 'POST', {});
-    assert.strictEqual(promptEnviado, '');
+    const p = await j(`/api/noites/${id}/processar`, 'POST', { ids: [eid], modo: 'pendentes' });
+    assert.strictEqual(p.enfileirados, 0);
+    const busca = await j(`/api/estudantes?q=lage`);
+    assert.strictEqual(busca.length, 1);
   } finally { srv.close(); global.fetch = fetchOriginal; }
 });

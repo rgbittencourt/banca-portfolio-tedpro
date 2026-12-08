@@ -76,6 +76,12 @@ footer{text-align:center;color:var(--mut);font-size:.75rem;padding:10px 0 30px}
 .bloco-rot h3{background:var(--claro);padding:6px 10px;border-radius:8px}
 .tempo{font-size:.78rem;color:var(--mut)}
 textarea.anot{min-height:110px}
+.etp{min-width:0;overflow-wrap:anywhere;word-break:break-word}.etp .sem a{word-break:break-all}.linha-tempo>*{min-width:0}
+.capa{position:sticky;top:0;z-index:30;transition:padding .15s}.capa h2{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.nota-capa{font-size:1.5rem;color:#F3E6B8;white-space:nowrap}.nota-capa small{font-size:.8rem;opacity:.8;letter-spacing:0;text-transform:none;color:#F3E6B8}
+.capa.compacta{padding:10px 20px;border-radius:0 0 12px 12px;box-shadow:0 6px 18px rgba(0,0,0,.25)}.capa.compacta h2{font-size:1.15rem;margin:0}.capa.compacta .tit-capa{font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.capa.compacta .meta{margin-top:4px;font-size:.76rem}.capa.compacta .so-aberta,.capa.compacta>small{display:none}.capa.compacta:after{display:none}
+.giro{display:inline-block;width:12px;height:12px;border:2px solid #c9d5de;border-top-color:var(--azul2);border-radius:50%;animation:gira .8s linear infinite;vertical-align:-2px;margin-right:4px}@keyframes gira{to{transform:rotate(360deg)}}
+.proc{font-size:.78rem;color:var(--azul3);margin-top:3px}.erro-linha{font-size:.76rem;color:#8f2f26;margin-top:3px}
+@media print{.capa{position:static}}
 </style>
 </head>
 <body>

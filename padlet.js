@@ -1,5 +1,6 @@
 // Leitura do portfólio publicado no Padlet do estudante (sem conta paga do Padlet).
 // Aceita também a leitura feita fora do app (conector do Padlet no Claude) e importada.
+const { textoOffice } = require('./office');
 const ORDEM_P = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6'];
 const API_KEY = process.env.PADLET_API_KEY || '';
 const URL_RE = /https?:\/\/[^\s)<>"']+/gi;
@@ -195,8 +196,9 @@ async function lerConteudo(org, { buscar = fetch, limitePorP = 22000, limiteP6 =
         const tipo = alvo.anexo ? (/\.pdf$/i.test(nomeArquivo(alvo.url)) ? 'PDF' : /\.(mp4|mov|webm|avi|m4v)$/i.test(nomeArquivo(alvo.url)) ? 'vídeo' : /\.(mp3|m4a|wav|ogg|aac)$/i.test(nomeArquivo(alvo.url)) ? 'áudio' : /\.(png|jpe?g|gif|webp|heic)$/i.test(nomeArquivo(alvo.url)) ? 'imagem' : /\.(docx?|pptx?|odt)$/i.test(nomeArquivo(alvo.url)) ? 'documento do Office' : tipoLink(alvo.url)) : tipoLink(alvo.url);
         if (!alvo.anexo) links.push({ url: alvo.url, tipo });
         const ehPdf = tipo === 'PDF';
+        const ehOffice = tipo === 'documento do Office';
         const google = exportGoogle(alvo.url);
-        if (!ehPdf && !google) { if (alvo.anexo) fontes.push({ nome, tipo, lido: false, publicadoEm: post.atualizadoEm || post.publicadoEm }); continue; }
+        if (!ehPdf && !ehOffice && !google) { if (alvo.anexo) fontes.push({ nome, tipo, lido: false, publicadoEm: post.atualizadoEm || post.publicadoEm }); continue; }
         try {
           const r = await baixar(google ? google.url : alvo.url, buscar);
           if (!r.ok) throw new Error(`não abriu (${r.status}): pode ser privado`);
@@ -205,6 +207,7 @@ async function lerConteudo(org, { buscar = fetch, limitePorP = 22000, limiteP6 =
           if (buf.length > 25 * 1024 * 1024) throw new Error('arquivo maior que 25 MB');
           let lido;
           if (ehPdf || /pdf/.test(ct) || buf.slice(0, 4).toString() === '%PDF') lido = await textoDePdf(buf);
+          else if (buf.slice(0, 2).toString() === 'PK') lido = { texto: limpar(textoOffice(buf)) };
           else if (/text\/plain/.test(ct) || google?.tipo === 'texto') lido = { texto: limpar(buf.toString('utf8')) };
           else throw new Error(/html/.test(ct) ? 'pede login ou não é público' : `formato não lido (${ct.split(';')[0] || 'desconhecido'})`);
           if (lido.erro) throw new Error(lido.erro);

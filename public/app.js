@@ -44,13 +44,20 @@
         <div class="grade2" style="margin-top:6px"><div><label for="nTitulo">Nome da banca</label><input type="text" id="nTitulo" placeholder="Ex.: Noite 10/12 · Bloco único"></div><div><label for="nData">Data da banca</label><input type="text" id="nData" placeholder="2026-12-10" pattern="\\d{4}-\\d{2}-\\d{2}"></div></div>
         <label for="nLinhas">Links dos Padlets</label><textarea id="nLinhas" rows="7" placeholder="https://padlet.com/..."></textarea>
         <div class="barra-ferr"><button class="btn ouro" id="criar">Criar banca e analisar</button><span class="hint">A leitura e a análise começam logo em seguida, um estudante por vez.</span></div><div id="stCriar" class="status"></div></div>
-      ${noites.length ? `<div class="card"><h2>Minhas bancas</h2><table><thead><tr><th>Banca</th><th>Data</th><th>Estudantes</th><th>Analisados</th><th>Concluídos ao vivo</th><th></th></tr></thead><tbody>${noites.map((n) => `<tr><td><b>${esc(n.titulo)}</b></td><td>${dataBR(n.data)}</td><td>${n.estudantes}</td><td>${n.analisados}</td><td>${n.concluidos}</td><td><a class="btn peq" href="#/banca/${n.id}">Abrir</a> <button class="btn peq sec" data-excluir="${n.id}" data-nome="${esc(n.titulo)}">Excluir</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${noites.length ? `<div class="card"><h2>Buscar estudante</h2><div class="hint">Todas as análises ficam salvas. Procure por nome, título, orientador ou matrícula em todas as bancas.</div><input type="text" id="busca" placeholder="Digite parte do nome ou do título" style="margin-top:8px"><div id="resBusca"></div></div>
+      <div class="card"><h2>Minhas bancas</h2><table><thead><tr><th>Banca</th><th>Data</th><th>Estudantes</th><th>Analisados</th><th>Concluídos ao vivo</th><th></th></tr></thead><tbody>${noites.map((n) => `<tr><td><b>${esc(n.titulo)}</b></td><td>${dataBR(n.data)}</td><td>${n.estudantes}</td><td>${n.analisados}</td><td>${n.concluidos}</td><td><a class="btn peq" href="#/banca/${n.id}">Abrir</a> <button class="btn peq sec" data-excluir="${n.id}" data-nome="${esc(n.titulo)}">Excluir</button></td></tr>`).join('')}</tbody></table></div>` : ''}
       <div class="card"><h2>Como funciona</h2><ol class="hint" style="font-size:.86rem;margin:0;padding-left:18px">
         <li><b>Leitura do Padlet:</b> seções e posts de cada P, PDFs anexados e documentos públicos do Google ligados nos posts (Docs, Slides, PDFs no Drive). Vídeos, áudios e imagens ficam listados para você ver ou ouvir.</li>
         <li><b>Conferências automáticas:</b> Ps presentes, itens esperados de cada P (roteiro, vídeo, podcast, link do Gem, PDF do relato), título, resumo e palavras-chave da P6 (vai para a Biblioteca), documentos privados e foco no desafio.</li>
         <li><b>Análise para a banca (IA):</b> desafio, fio condutor P1→P6, 10 verificações cruzadas, nota sugerida pela rubrica oficial (C2 a C7; C1 e C8 só ao vivo), pontos fortes, fragilidades, contradições, perguntas por prioridade, fala sugerida de ~2 minutos e alertas para resolver antes da banca.</li>
         <li><b>Ao vivo:</b> marque as notas, as perguntas feitas e anote. O <b>roteiro do bloco</b> junta as falas na ordem de apresentação, com o tempo de cada um. Depois, transcreva as notas no portal do avaliador.</li></ol></div>`;
     app.querySelectorAll('[data-excluir]').forEach((b) => (b.onclick = async () => { if (!confirm(`Excluir a banca "${b.dataset.nome}" com as análises e anotações?`)) return; await api(`/api/noites/${b.dataset.excluir}`, { method: 'DELETE' }); telaInicio(); }));
+    const buscar = async () => {
+      const q = $('#busca').value.trim(); if (!q) { $('#resBusca').innerHTML = ''; return; }
+      const r = await api(`/api/estudantes?q=${encodeURIComponent(q)}`);
+      $('#resBusca').innerHTML = r.length ? `<table style="margin-top:10px"><thead><tr><th>Estudante</th><th>Banca</th><th>Situação</th><th>Nota</th><th></th></tr></thead><tbody>${r.map((x) => `<tr><td><b>${esc(x.nome || '(sem nome)')}</b><div class="hint">${esc(x.tituloTcc)}</div></td><td>${esc(x.noiteTitulo)}${x.data ? `<div class="hint">${dataBR(x.data)}</div>` : ''}</td><td>${x.veredito ? `<span class="ver ${x.veredito.situacao}">${VEREDITO[x.veredito.situacao]}</span>` : '<span class="hint">sem análise</span>'}</td><td>${fmt(x.nota.soma)} <span class="hint">(${x.nota.preenchidos}/8)</span></td><td><a class="btn peq" href="#/banca/${x.noite}/est/${x.id}">Abrir</a></td></tr>`).join('')}</tbody></table>` : '<div class="vazio">Nenhum estudante encontrado.</div>';
+    };
+    let tBusca; const bx = $('#busca'); if (bx) bx.oninput = () => { clearTimeout(tBusca); tBusca = setTimeout(buscar, 300); };
     $('#criar').onclick = async () => {
       try {
         $('#criar').disabled = true;
@@ -65,22 +72,22 @@
     if (e.presentes === null) return '<span class="hint">não lido</span>';
     return `<span title="${e.completas} de 6 Ps com tudo o que se espera; ${e.presentes} de 6 presentes">${e.completas}/6 completas</span>`;
   }
-  async function telaBanca(id, processar = false) {
+  async function telaBanca(id) {
     app.innerHTML = '<div class="card">Abrindo a banca…</div>';
     const n = await api(`/api/noites/${id}`);
     const linha = (e, i) => `<tr data-id="${e.id}">
       <td style="white-space:nowrap"><button class="ordem-btn no-print" data-mover="-1" title="Subir">▲</button><b>${e.ordem}º</b><button class="ordem-btn no-print" data-mover="1" title="Descer">▼</button></td>
       <td><select data-bloco style="width:auto;padding:3px 6px"><option value="1" ${e.bloco === 1 ? 'selected' : ''}>Bloco 1</option><option value="2" ${e.bloco === 2 ? 'selected' : ''}>Bloco 2</option></select></td>
-      <td><b>${esc(e.nome || '(nome a descobrir)')}</b>${e.tituloTcc ? `<div class="hint">${esc(e.tituloTcc)}</div>` : ''}${e.orientador ? `<div class="hint">Orientação: ${esc(e.orientador)}</div>` : ''}${e.erroLeitura ? `<div class="tag-inc">${esc(e.erroLeitura.slice(0, 160))}</div>` : ''}</td>
+      <td><b>${esc(e.nome || '(nome a descobrir)')}</b>${e.tituloTcc ? `<div class="hint">${esc(e.tituloTcc)}</div>` : ''}${e.orientador ? `<div class="hint">Orientação: ${esc(e.orientador)}</div>` : ''}${e.status ? `<div class="proc"><span class="giro"></span>${esc(e.status.etapa)}…</div>` : ''}${e.erroProc ? `<div class="erro-linha">⚠ ${esc(e.erroProc)}</div>` : ''}</td>
       <td>${bolinhasPs(e)}</td>
       <td>${e.veredito ? `<span class="ver ${e.veredito.situacao}">${VEREDITO[e.veredito.situacao]}</span>` : e.analisadoEm ? '' : '<span class="hint">sem análise</span>'}${e.desatualizada ? ' <span class="tag aviso" title="O Padlet foi relido depois da análise">reanalisar</span>' : ''}</td>
       <td>${e.alertas ? `<span class="tag ruim">${e.alertas} alerta(s)</span>` : e.analisadoEm ? '<span class="tag ok">sem alertas</span>' : ''}</td>
       <td><b>${fmt(e.nota.soma)}</b> <span class="hint">(${e.nota.preenchidos}/8)</span>${e.concluida ? ' <span class="tag ok">concluída</span>' : ''}</td>
-      <td style="white-space:nowrap"><a class="btn peq" href="#/banca/${id}/est/${e.id}">Abrir</a> <button class="btn peq sec no-print" data-proc="${e.id}" title="Ler o Padlet e analisar">↻</button></td></tr>`;
+      <td style="white-space:nowrap"><a class="btn peq" href="#/banca/${id}/est/${e.id}">Abrir</a> <button class="btn peq sec no-print" data-proc="${e.id}" title="Reler o Padlet e refazer a análise" ${e.status ? 'disabled' : ''}>↻</button></td></tr>`;
     app.innerHTML = `
       <div class="card"><h2>${esc(n.titulo)} ${n.data ? `<span class="tag neutra">${dataBR(n.data)}</span>` : ''}</h2>
         <div class="barra-ferr no-print"><button class="btn ouro" id="procTodos">Ler e analisar os pendentes</button><button class="btn sec" id="reprocTodos">Reler todos os Padlets e reanalisar</button><a class="btn" href="#/banca/${id}/roteiro">🗒 Roteiro dos blocos</a><a class="btn sec" href="#/">Início</a></div>
-        <div id="stProc" class="status"></div><div class="progresso oculto" id="prog"><span></span></div>
+        <div id="stProc" class="status"></div>
         <div style="overflow:auto;margin-top:12px"><table class="lista-est"><thead><tr><th>Ordem</th><th>Bloco</th><th>Estudante</th><th>Padlet</th><th>Situação</th><th>Antes da banca</th><th>Nota (de 10)</th><th></th></tr></thead><tbody>${n.estudantes.map(linha).join('')}</tbody></table></div>
         <div class="hint" style="margin-top:6px">A nota soma as sugestões da análise (C2 a C7) e o que você marcou ao vivo. C1 (organização e tempo) e C8 (clareza) só se avaliam na apresentação.</div></div>
       <div class="card no-print"><h2>Acrescentar estudantes</h2><textarea id="maisLinhas" rows="3" placeholder="Um link de Padlet por linha (com nome e orientador, se quiser)"></textarea><div class="barra-ferr"><button class="btn sec" id="acrescentar">Acrescentar</button></div>
@@ -92,32 +99,19 @@
       await api(`/api/noites/${id}`, { method: 'PUT', body: JSON.stringify({ ordem: ids }) }); telaBanca(id);
     }));
     app.querySelectorAll('[data-bloco]').forEach((s) => (s.onchange = async () => { const blocos = {}; app.querySelectorAll('tr[data-id]').forEach((tr) => { blocos[tr.dataset.id] = Number($('[data-bloco]', tr).value); }); await api(`/api/noites/${id}`, { method: 'PUT', body: JSON.stringify({ blocos }) }); }));
-    app.querySelectorAll('[data-proc]').forEach((b) => (b.onclick = () => processarLista(id, n.estudantes.filter((e) => e.id === b.dataset.proc), true)));
-    $('#procTodos').onclick = () => processarLista(id, n.estudantes.filter((e) => !e.analisadoEm || e.desatualizada || e.erroLeitura), false);
-    $('#reprocTodos').onclick = () => { if (confirm('Reler todos os Padlets e refazer as análises? As anotações ao vivo são mantidas.')) processarLista(id, n.estudantes, true); };
+    const processar = async (corpo, msg) => { try { const r = await api(`/api/noites/${id}/processar`, { method: 'POST', body: JSON.stringify(corpo) }); $('#stProc').textContent = r.enfileirados ? msg(r.enfileirados) : 'Nada pendente: todos já foram lidos e analisados.'; setTimeout(() => telaBanca(id), 800); } catch (x) { $('#stProc').textContent = x.message; } };
+    app.querySelectorAll('[data-proc]').forEach((b) => (b.onclick = () => processar({ ids: [b.dataset.proc], modo: 'tudo' }, () => 'Na fila.')));
+    $('#procTodos').onclick = () => processar({ modo: 'pendentes' }, (k) => `${k} estudante(s) na fila.`);
+    $('#reprocTodos').onclick = () => { if (confirm('Reler todos os Padlets e refazer as análises? As anotações ao vivo são mantidas.')) processar({ modo: 'tudo' }, (k) => `${k} estudante(s) na fila.`); };
     $('#acrescentar').onclick = async () => { try { await api(`/api/noites/${id}/estudantes`, { method: 'POST', body: JSON.stringify({ linhas: $('#maisLinhas').value }) }); location.hash = `#/banca/${id}?processar=1`; } catch (e) { alert(e.message); } };
     $('#salvarNoite').onclick = async () => { await api(`/api/noites/${id}`, { method: 'PUT', body: JSON.stringify({ titulo: $('#eTitulo').value, data: $('#eData').value }) }); telaBanca(id); };
-    if (processar) { history.replaceState(null, '', `#/banca/${id}`); const pend = n.estudantes.filter((e) => !e.analisadoEm); if (pend.length) processarLista(id, pend, false); }
+    const emAndamento = n.estudantes.filter((e) => e.status).length;
+    if (emAndamento) { $('#stProc').innerHTML = `<span class="giro"></span> ${emAndamento} em processamento, dois por vez, no servidor. Pode fechar esta página: o trabalho continua e fica salvo.`; acompanhar(() => telaBanca(id)); }
+    if (/processar=1/.test(location.hash)) { history.replaceState(null, '', `#/banca/${id}`); if (n.estudantes.some((e) => !e.analisadoEm && !e.status)) processar({ modo: 'pendentes' }, (k) => `${k} estudante(s) na fila.`); }
   }
-  // Lê cada Padlet e analisa, um estudante por vez.
-  async function processarLista(id, lista, forcar) {
-    if (!lista.length) { $('#stProc').textContent = 'Nada pendente: todos já foram lidos e analisados.'; return; }
-    const st = $('#stProc'), prog = $('#prog'); prog.classList.remove('oculto');
-    app.querySelectorAll('.barra-ferr .btn').forEach((b) => { b.disabled = true; });
-    const falhas = [];
-    for (const [i, e] of lista.entries()) {
-      const nome = e.nome || `${e.ordem}º estudante`;
-      prog.firstElementChild.style.width = `${Math.round((i / lista.length) * 100)}%`;
-      try {
-        if (forcar || !e.lidoEm || e.erroLeitura) { st.textContent = `${nome} (${i + 1} de ${lista.length}): lendo o Padlet e os documentos anexados…`; await api(`/api/noites/${id}/estudantes/${e.id}/ler`, { method: 'POST', body: '{}' }); }
-        st.textContent = `${nome} (${i + 1} de ${lista.length}): analisando o portfólio (pode levar 1 a 2 minutos)…`;
-        await api(`/api/noites/${id}/estudantes/${e.id}/analisar`, { method: 'POST', body: JSON.stringify({ forcar }) });
-      } catch (x) { falhas.push(`${nome}: ${x.message}`); }
-    }
-    prog.firstElementChild.style.width = '100%';
-    if (falhas.length) alert(`Não foi possível concluir:\n\n${falhas.join('\n\n')}`);
-    telaBanca(id);
-  }
+  // Atualiza a tela a cada 6 s enquanto houver estudantes em processamento.
+  let relogio = null;
+  function acompanhar(fn) { clearTimeout(relogio); const hash = location.hash; relogio = setTimeout(() => { if (location.hash === hash) fn(); }, 6000); }
 
   // ================= estudante =================
   function checklist(f, leitura) {
@@ -157,11 +151,12 @@
     const outrosAlertas = (f?.alertas || []).filter((x) => x.nivel !== 'alto');
     app.innerHTML = `
       <div class="nav-est no-print" style="margin-bottom:12px"><a class="btn sec peq" href="#/banca/${id}">← ${esc(n.titulo)}</a><span>${ant ? `<a class="btn sec peq" href="#/banca/${id}/est/${ant.id}">◀ ${esc(ant.nome || ant.ordem + 'º')}</a>` : ''} ${prox ? `<a class="btn sec peq" href="#/banca/${id}/est/${prox.id}">${esc(prox.nome || prox.ordem + 'º')} ▶</a>` : ''}</span></div>
-      <div class="capa"><small>${e.ordem}º a apresentar · Bloco ${e.bloco}${n.data ? ` · ${dataBR(n.data)}` : ''}</small><h2>${esc(e.nome || '(nome a descobrir)')}</h2>
-        <div style="opacity:.92">${esc(e.tituloTcc || '')}</div>
-        <div class="meta">${e.orientador ? `<span>Orientação: <b>${esc(e.orientador)}</b></span>` : ''}<span><a href="${esc(e.url)}" target="_blank" rel="noopener" style="color:#F3E6B8">Abrir o Padlet ↗</a></span>${e.lidoEm ? `<span>Padlet lido em ${quando(e.lidoEm)}</span>` : ''}${a ? `<span>Análise: ${esc(a.modelo)} · ${quando(a.geradoEm)}</span>` : ''}${a?.veredito ? `<span class="ver ${a.veredito.situacao}">${VEREDITO[a.veredito.situacao]}</span>` : ''}</div></div>
-      <div class="barra-ferr no-print" style="margin:-6px 0 16px"><button class="btn sec peq" id="reler">↻ Reler o Padlet</button><button class="btn sec peq" id="reanalisar" ${e.lidoEm ? '' : 'disabled'}>✦ ${a ? 'Refazer a análise' : 'Analisar'}</button><button class="btn sec peq" onclick="print()">🖨 Imprimir</button><button class="btn sec peq" id="editar">✎ Nome, orientador, título</button><span id="stEst" class="status" style="margin:0"></span></div>
-      ${e.erroLeitura ? `<div class="erro-box" style="margin-bottom:14px">${esc(e.erroLeitura)}</div>` : ''}
+      <div class="capa" id="capa"><small>${e.ordem}º a apresentar · Bloco ${e.bloco}${n.data ? ` · ${dataBR(n.data)}` : ''}${e.matricula ? ` · matrícula ${esc(e.matricula)}` : ''}</small><h2>${esc(e.nome || '(nome a descobrir)')} <span class="nota-capa">${fmt(e.nota.soma)}<small>/10</small></span></h2>
+        <div class="tit-capa">${esc(e.tituloTcc || '(título não identificado)')}</div>
+        <div class="meta">${e.orientador ? `<span>Orientação: <b>${esc(e.orientador)}</b></span>` : ''}${e.tituloPadlet && e.tituloPadlet !== e.tituloTcc ? `<span class="so-aberta">Título do Padlet: ${esc(e.tituloPadlet)}</span>` : ''}<span><a href="${esc(e.url)}" target="_blank" rel="noopener" style="color:#F3E6B8">Abrir o Padlet ↗</a></span>${e.lidoEm ? `<span>Padlet lido em ${quando(e.lidoEm)}</span>` : ''}${a ? `<span>Análise: ${esc(a.modelo)} · ${quando(a.geradoEm)}</span>` : ''}${a?.veredito ? `<span class="ver ${a.veredito.situacao}">${VEREDITO[a.veredito.situacao]}</span>` : ''}</div></div>
+      <div class="barra-ferr no-print" style="margin:-6px 0 16px"><button class="btn sec peq" id="reler" ${e.status ? 'disabled' : ''}>↻ Reler o Padlet</button><button class="btn sec peq" id="reanalisar" ${e.lidoEm && !e.status ? '' : 'disabled'}>✦ ${a ? 'Refazer a análise' : 'Analisar'}</button><button class="btn sec peq" onclick="print()">🖨 Imprimir</button><button class="btn sec peq" id="editar">✎ Nome, orientador, título</button><span id="stEst" class="status" style="margin:0"></span></div>
+      ${e.status ? `<div class="aviso-box" style="margin-bottom:14px"><span class="giro"></span> ${esc(e.status.etapa)}… A página se atualiza sozinha; pode sair e voltar depois.</div>` : ''}
+      ${e.erroProc ? `<div class="erro-box" style="margin-bottom:14px">⚠ ${esc(e.erroProc)}</div>` : ''}
       ${alertasPre.length ? `<div class="alerta-pre"><h3>⚠ Resolver antes da banca</h3><ul style="margin:0;padding-left:18px">${alertasPre.map((x) => `<li>${x}</li>`).join('')}</ul><div class="hint" style="margin-top:6px">Orientação da coordenação: situações problemáticas devem ir ao orientador ou à coordenação antes do ao vivo.</div></div>` : ''}
       ${a ? `
       <div class="card"><h2>Visão geral</h2>${a.veredito?.frase ? `<p style="margin-top:0"><b>${esc(a.veredito.frase)}</b></p>` : ''}<p class="texto">${esc(a.sintese)}</p>
@@ -203,14 +198,19 @@
     $('#salvarAv').onclick = () => salvar();
     atualizarTotal();
     const st = $('#stEst');
-    const executar = async (botao, texto, fn) => { app.querySelectorAll('.barra-ferr .btn').forEach((b) => { b.disabled = true; }); st.textContent = texto; try { await fn(); telaEstudante(id, eid); } catch (x) { st.textContent = x.message; app.querySelectorAll('.barra-ferr .btn').forEach((b) => { b.disabled = false; }); } };
-    $('#reler').onclick = () => executar(null, 'Lendo o Padlet e os documentos…', async () => { await api(`/api/noites/${id}/estudantes/${eid}/ler`, { method: 'POST', body: '{}' }); st.textContent = 'Analisando o portfólio (1 a 2 minutos)…'; await api(`/api/noites/${id}/estudantes/${eid}/analisar`, { method: 'POST', body: JSON.stringify({ forcar: false }) }); });
-    $('#reanalisar').onclick = () => executar(null, 'Analisando o portfólio (1 a 2 minutos)…', () => api(`/api/noites/${id}/estudantes/${eid}/analisar`, { method: 'POST', body: JSON.stringify({ forcar: true }) }));
-    $('#importar').onclick = () => executar(null, 'Importando a leitura…', async () => { await api(`/api/noites/${id}/estudantes/${eid}/importar`, { method: 'POST', body: JSON.stringify({ conteudo: $('#jsonImp').value }) }); st.textContent = 'Analisando…'; await api(`/api/noites/${id}/estudantes/${eid}/analisar`, { method: 'POST', body: JSON.stringify({ forcar: true }) }); });
+    const fila = async (modo, texto) => { app.querySelectorAll('.barra-ferr .btn').forEach((b) => { b.disabled = true; }); st.textContent = texto; try { await api(`/api/noites/${id}/processar`, { method: 'POST', body: JSON.stringify({ ids: [eid], modo }) }); setTimeout(() => telaEstudante(id, eid), 800); } catch (x) { st.textContent = x.message; } };
+    $('#reler').onclick = () => fila('tudo', 'Na fila para reler e analisar…');
+    $('#reanalisar').onclick = () => fila('analisar', 'Na fila para analisar…');
+    $('#importar').onclick = async () => { st.textContent = 'Importando a leitura…'; try { await api(`/api/noites/${id}/estudantes/${eid}/importar`, { method: 'POST', body: JSON.stringify({ conteudo: $('#jsonImp').value }) }); telaEstudante(id, eid); } catch (x) { st.textContent = x.message; } };
+    const recarregar = () => { if (document.activeElement && document.activeElement.id === 'anot') acompanhar(recarregar); else telaEstudante(id, eid); };
+    if (e.status) acompanhar(recarregar);
+    // capa fixa: fica compacta ao rolar
+    const capa = $('#capa'); const compactar = () => capa && capa.classList.toggle('compacta', window.scrollY > 140);
+    window.onscroll = compactar; compactar();
     $('#editar').onclick = async () => {
-      const nome = prompt('Nome do estudante', e.nome); if (nome === null) return;
-      const orientador = prompt('Orientador(a)', e.orientador); if (orientador === null) return;
-      const tituloTcc = prompt('Título do TCC', e.tituloTcc); if (tituloTcc === null) return;
+      const nome = prompt('Nome do estudante (deixe vazio para usar o do Padlet)', e.nome); if (nome === null) return;
+      const orientador = prompt('Orientador(a) (vazio = o do Padlet)', e.orientador); if (orientador === null) return;
+      const tituloTcc = prompt('Título do TCC (vazio = o da P6)', e.tituloTcc); if (tituloTcc === null) return;
       await api(`/api/noites/${id}/estudantes/${eid}`, { method: 'PUT', body: JSON.stringify({ nome, orientador, tituloTcc }) }); telaEstudante(id, eid);
     };
     const cf = $('#copiarFala'); if (cf) cf.onclick = () => navigator.clipboard.writeText($('#falaTxt').textContent).then(() => { cf.textContent = 'Copiada ✔'; });
@@ -234,11 +234,11 @@
     const h = location.hash.replace(/^#/, '') || '/';
     const [caminho, qs] = h.split('?');
     const p = caminho.split('/').filter(Boolean);
-    window.scrollTo(0, 0);
+    window.scrollTo(0, 0); window.onscroll = null; clearTimeout(relogio);
     try {
       if (p[0] === 'banca' && p[2] === 'est') await telaEstudante(p[1], p[3]);
       else if (p[0] === 'banca' && p[2] === 'roteiro') await telaRoteiro(p[1]);
-      else if (p[0] === 'banca') await telaBanca(p[1], /processar=1/.test(qs || ''));
+      else if (p[0] === 'banca') await telaBanca(p[1]);
       else await telaInicio();
     } catch (e) { erroNaTela(e); }
   }

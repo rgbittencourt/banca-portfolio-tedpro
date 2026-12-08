@@ -1,8 +1,15 @@
 // Padlet fictício (formato simples aceito pela importação), usado nos testes e na demonstração.
 const sec = (id, titulo) => ({ id, titulo });
 const post = (secao, titulo, texto, anexo = '', publicadoEm = '2026-11-20T21:00:00Z') => ({ secao, titulo, texto, anexo, publicadoEm });
-const P6 = `Formação docente para o uso do Canva no planejamento coletivo
-Instituto Federal de Santa Catarina
+const P6 = `Instituto Federal de Santa Catarina
+Nome completo: DENISE BOTELHO LAGE
+Número de matrícula: 20261400054
+Orientador(a):
+
+Prof. Luís Lindner
+TÍTULO:
+Formação docente para o uso do Canva
+no planejamento coletivo
 Resumo
 Este relato apresenta o percurso de construção de uma proposta de formação docente híbrida para professores dos anos iniciais de uma escola municipal de Florianópolis, voltada ao uso de ferramentas digitais no planejamento pedagógico coletivo. A partir da pergunta-desafio, foram produzidos um vídeo de apresentação, um plano de formação com quatro encontros (dois presenciais e dois online), um podcast com depoimentos de professoras e um agente de IA no Gemini que apoia a montagem de sequências didáticas. O relato discute as escolhas, as dificuldades com o tempo das professoras e as aprendizagens sobre ensino híbrido e curadoria de recursos. Conclui-se que a proposta tem potencial para fortalecer o trabalho colaborativo, desde que haja tempo institucional garantido para o planejamento.
 Palavras-chave: formação docente; planejamento coletivo; ensino híbrido; Canva; inteligência artificial.

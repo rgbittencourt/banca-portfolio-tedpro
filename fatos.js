@@ -47,7 +47,7 @@ function rotulo(texto, re) {
   return v.length >= 3 && !/^(n[úu]mero|matr|orientador|t[íi]tulo|nome)/i.test(v) ? v : '';
 }
 function tituloDe(texto) {
-  const m = texto.match(/\bT[ÍI]TULO(?: DO TRABALHO| DO TCC| DO RELATO)?\s*:?\s*\n?/);
+  const m = texto.match(/(?:^|\n)\s*T[ÍI]TULO(?: DO TRABALHO| DO TCC| DO RELATO)?\s*:?[ \t]*\n?/);
   if (!m) return '';
   const linhas = texto.slice(m.index + m[0].length).split('\n');
   const out = [];
@@ -65,7 +65,7 @@ function identificar(leitura) {
   const nome = achar((t) => rotulo(t, /Nome completo\s*:\s*\n?([^\n]{3,120})/i) || rotulo(t, /\bAutora?\s*:\s*([^\n(]{3,120})/i));
   const mat = achar((t) => rotulo(t, /matr[íi]cula\s*:?\s*\n?(\d{6,14})/i));
   const ori = achar((t) => rotulo(t, /Orientador(?:\(a\)|a)?\s*:\s*\n?([^\n]{3,120})/i));
-  const tit = achar((t) => tituloDe(t));
+  const tit = (() => { for (const [id, t] of textos.filter(([k]) => k === 'P6' || k === 'P1')) { const v = tituloDe(t); if (v) return { v, de: id }; } return { v: '', de: '' }; })();
   let nomeV = nome.v, nomeDe = nome.de;
   if (!nomeV) {
     const d = String(leitura.descricao || '').match(/20\d\d\s*[-–]\s*([A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\-–\d]{5,80}?)\s*[-–]\s*\d{6,}/);

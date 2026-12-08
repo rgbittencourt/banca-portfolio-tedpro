@@ -87,7 +87,7 @@ app.get('/api/resumo', async (req, res) => {
     const ests = noites.flatMap((n) => n.estudantes.map((e) => ({ n, e })));
     const datas = ests.flatMap(({ e }) => [e.analise?.em, e.aoVivo?.em, e.leitura?.lidoEm]).filter(Boolean).sort();
     const recente = noites.map((n) => ({ n, em: n.estudantes.map((e) => e.analise?.em || e.aoVivo?.em || '').sort().pop() || n.criadaEm })).sort((a, b) => String(b.em).localeCompare(String(a.em)))[0];
-    res.json({ rotulo: 'Estudantes analisados', contagem: ests.filter(({ e }) => e.analise).length, turmas: noites.map((n) => n.titulo), ultimaGravacao: datas.pop() || '', backupConfigurado: Boolean(db.statusBackup().configurado), backupEm: db.statusBackup().ultimaSincronizacao || '', ultimo: recente ? { texto: recente.n.titulo, em: recente.em } : null });
+    res.json({ rotulo: 'Estudantes analisados', contagem: ests.filter(({ e }) => e.analise).length, turmas: noites.map((n) => n.titulo), ultimaGravacao: datas.pop() || '', backupConfigurado: Boolean(db.statusBackup().configurado), backupEm: db.statusBackup().ultimaSincronizacao || '', backupErro: db.statusBackup().ultimoErro || '', ultimo: recente ? { texto: recente.n.titulo, em: recente.em } : null });
   } catch (e) { erro(res, e); }
 });
 app.get('/api/rubrica', (_req, res) => res.json({ criterios: CRITERIOS, total: TOTAL, orientacoes: ORIENTACOES, verificacoes: VERIFICACOES }));

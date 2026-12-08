@@ -136,7 +136,7 @@ async function processarLeitura(nid, eid, bruto) {
   if (!org || !org.totalPosts) throw falha('O Padlet foi aberto, mas não encontrei posts publicados.', 422);
   const { conteudo, extras } = await padlet.lerConteudo(org);
   const leitura = { titulo: org.titulo, descricao: org.descricao, secoes: org.secoes, totalPosts: org.totalPosts, conteudo, extras, lidoEm: new Date().toISOString(), origem: bruto.origem || 'importado' };
-  const fatos = { ...calcular(leitura), versaoIdent: 2 };
+  const fatos = { ...calcular(leitura), versaoIdent: 3 };
   await db.alterar((base) => { const e = acharEst(base.noites[nid], eid); e.leitura = leitura; e.fatos = fatos; e.erroLeitura = ''; });
   return { leitura, fatos };
 }
@@ -196,7 +196,7 @@ db.alterar((base) => {
     if (e.tituloTcc && e.tituloTcc === a.titulo_tcc) e.tituloTcc = '';
     if (e.orientador && e.orientador === a.orientador_citado) e.orientador = '';
     if (e.nome && e.nome === a.nome && !e.nomeDigitado) e.nome = '';
-    if (e.leitura?.conteudo && (!e.fatos?.identificacao || e.fatos.versaoIdent !== 2)) { try { e.fatos = { ...calcular(e.leitura), versaoIdent: 2 }; } catch {} }
+    if (e.leitura?.conteudo && (!e.fatos?.identificacao || e.fatos.versaoIdent !== 3)) { try { e.fatos = { ...calcular(e.leitura), versaoIdent: 3 }; } catch {} }
   }
 }).catch((x) => console.error('Atualização dos dados:', x.message));
 

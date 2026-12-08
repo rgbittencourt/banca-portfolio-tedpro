@@ -48,7 +48,12 @@ function rotulo(texto, re) {
 }
 function tituloDe(texto) {
   const m = texto.match(/(?:^|\n)\s*T[ÍI]TULO(?: DO TRABALHO| DO TCC| DO RELATO)?\s*:?[ \t]*\n?/);
-  if (!m) return '';
+  if (!m) {
+    // Sem o rótulo "TÍTULO:": o título costuma ser o texto entre a linha do orientador e o RESUMO.
+    const f = texto.match(/Orientador[^\n]*:\s*\n?[^\n]{3,120}\n((?:[^\n]+\n){1,4}?)\s*RESUMO\b/i);
+    const v = f ? limparValor(f[1].split('\n').filter((l) => l.trim() && !/^(n[úu]mero|matr|nome|orientador|prof)/i.test(l.trim())).join(' ')) : '';
+    return v.length >= 15 && v.length <= 400 ? v : '';
+  }
   const linhas = texto.slice(m.index + m[0].length).split('\n');
   const out = [];
   for (const l of linhas) {

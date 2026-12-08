@@ -72,8 +72,8 @@
     if (e.presentes === null) return '<span class="hint">não lido</span>';
     return `<span title="${e.completas} de 6 Ps com tudo o que se espera; ${e.presentes} de 6 presentes">${e.completas}/6 completas</span>`;
   }
-  async function telaBanca(id) {
-    app.innerHTML = '<div class="card">Abrindo a banca…</div>';
+  async function telaBanca(id, silencioso = false) {
+    if (!silencioso) app.innerHTML = '<div class="card">Abrindo a banca…</div>';
     const n = await api(`/api/noites/${id}`);
     const linha = (e, i) => `<tr data-id="${e.id}">
       <td style="white-space:nowrap"><button class="ordem-btn no-print" data-mover="-1" title="Subir">▲</button><b>${e.ordem}º</b><button class="ordem-btn no-print" data-mover="1" title="Descer">▼</button></td>
@@ -106,12 +106,24 @@
     $('#acrescentar').onclick = async () => { try { await api(`/api/noites/${id}/estudantes`, { method: 'POST', body: JSON.stringify({ linhas: $('#maisLinhas').value }) }); location.hash = `#/banca/${id}?processar=1`; } catch (e) { alert(e.message); } };
     $('#salvarNoite').onclick = async () => { await api(`/api/noites/${id}`, { method: 'PUT', body: JSON.stringify({ titulo: $('#eTitulo').value, data: $('#eData').value }) }); telaBanca(id); };
     const emAndamento = n.estudantes.filter((e) => e.status).length;
-    if (emAndamento) { $('#stProc').innerHTML = `<span class="giro"></span> ${emAndamento} em processamento, dois por vez, no servidor. Pode fechar esta página: o trabalho continua e fica salvo.`; acompanhar(() => telaBanca(id)); }
+    if (emAndamento) { $('#stProc').innerHTML = `<span class="giro"></span> ${emAndamento} em processamento, dois por vez, no servidor. Pode fechar esta página: o trabalho continua e fica salvo.`; acompanhar(id, assinatura(n), (silencioso) => telaBanca(id, silencioso)); }
     if (/processar=1/.test(location.hash)) { history.replaceState(null, '', `#/banca/${id}`); if (n.estudantes.some((e) => !e.analisadoEm && !e.status)) processar({ modo: 'pendentes' }, (k) => `${k} estudante(s) na fila.`); }
   }
   // Atualiza a tela a cada 6 s enquanto houver estudantes em processamento.
   let relogio = null;
-  function acompanhar(fn) { clearTimeout(relogio); const hash = location.hash; relogio = setTimeout(() => { if (location.hash === hash) fn(); }, 6000); }
+  const assinatura = (n) => JSON.stringify(n.estudantes.map((e) => [e.id, e.status && e.status.etapa, e.erroProc, e.analisadoEm, e.lidoEm, e.nome, e.tituloTcc]));
+  // Consulta o servidor em silêncio a cada 6 s e só redesenha a tela quando algo mudou (sem piscar e sem perder a rolagem).
+  function acompanhar(id, antes, redesenhar) {
+    clearTimeout(relogio); const hash = location.hash;
+    relogio = setTimeout(async () => {
+      if (location.hash !== hash) return;
+      let n; try { n = await api(`/api/noites/${id}`); } catch { return acompanhar(id, antes, redesenhar); }
+      if (location.hash !== hash) return;
+      if (assinatura(n) === antes) return acompanhar(id, antes, redesenhar);
+      if (document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox') return acompanhar(id, antes, redesenhar);
+      const y = window.scrollY; await redesenhar(true); window.scrollTo(0, y);
+    }, 6000);
+  }
 
   // ================= estudante =================
   function checklist(f, leitura) {
@@ -142,8 +154,8 @@
         <div class="niveis">${c.niveis.map((nv, i) => `<label class="nivel n${i} ${r.sugestao === nv.pontos ? 'sug' : ''} ${marcado === nv.pontos ? 'marcado' : ''}"><input type="radio" name="n_${c.id}" value="${nv.pontos}" ${marcado === nv.pontos ? 'checked' : ''}><b>${fmt(nv.pontos)}</b> · ${esc(nv.texto)}</label>`).join('')}</div></div>`;
     }).join('');
   }
-  async function telaEstudante(id, eid) {
-    app.innerHTML = '<div class="card">Abrindo o portfólio…</div>';
+  async function telaEstudante(id, eid, silencioso = false) {
+    if (!silencioso) app.innerHTML = '<div class="card">Abrindo o portfólio…</div>';
     const [R, e, n] = await Promise.all([rubrica(), api(`/api/noites/${id}/estudantes/${eid}`), api(`/api/noites/${id}`)]);
     const a = e.analise, f = e.fatos, av = e.aoVivo;
     const i = n.estudantes.findIndex((x) => x.id === eid), ant = n.estudantes[i - 1], prox = n.estudantes[i + 1];
@@ -202,8 +214,7 @@
     $('#reler').onclick = () => fila('tudo', 'Na fila para reler e analisar…');
     $('#reanalisar').onclick = () => fila('analisar', 'Na fila para analisar…');
     $('#importar').onclick = async () => { st.textContent = 'Importando a leitura…'; try { await api(`/api/noites/${id}/estudantes/${eid}/importar`, { method: 'POST', body: JSON.stringify({ conteudo: $('#jsonImp').value }) }); telaEstudante(id, eid); } catch (x) { st.textContent = x.message; } };
-    const recarregar = () => { if (document.activeElement && document.activeElement.id === 'anot') acompanhar(recarregar); else telaEstudante(id, eid); };
-    if (e.status) acompanhar(recarregar);
+    if (e.status) acompanhar(id, assinatura(n), (silencioso) => telaEstudante(id, eid, silencioso));
     // capa fixa: fica compacta ao rolar
     const capa = $('#capa'); const compactar = () => capa && capa.classList.toggle('compacta', window.scrollY > 140);
     window.onscroll = compactar; compactar();

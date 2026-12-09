@@ -140,3 +140,13 @@ test('portal: passe vira sessão, resumo exige a chave', async () => {
     assert.strictEqual(rs.rotulo, 'Estudantes analisados'); assert.ok(rs.contagem >= 1);
   } finally { srv.close(); delete process.env.APP_PASSWORD; }
 });
+
+test('datas da banca: qualquer formato vira AAAA-MM-DD', () => {
+  const { normalizarData } = require('../server');
+  assert.strictEqual(normalizarData('2026/12/10'), '2026-12-10');
+  assert.strictEqual(normalizarData('16/12/2026'), '2026-12-16');
+  assert.strictEqual(normalizarData('2026-12-14'), '2026-12-14');
+  assert.strictEqual(normalizarData('5/1/26'), '2026-01-05');
+  assert.strictEqual(normalizarData('31/13/2026'), '');
+  assert.strictEqual(normalizarData(''), '');
+});

@@ -38,6 +38,17 @@ const hash = (o) => crypto.createHash('sha1').update(JSON.stringify(o)).digest('
 const falha = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const erro = (res, e, status = 500) => res.status(e.status || status).json({ erro: e.message });
 const curto = (v, n) => String(v ?? '').trim().slice(0, n);
+// Datas sempre no formato AAAA-MM-DD, aceitando o que o professor digitar (10/12/2026, 2026/12/10, 10/12...).
+function normalizarData(v) {
+  const s = String(v || '').trim(); let m;
+  const p2 = (x) => String(x).padStart(2, '0');
+  const ok = (a, mes, d) => (Number(mes) >= 1 && Number(mes) <= 12 && Number(d) >= 1 && Number(d) <= 31 ? `${a}-${p2(mes)}-${p2(d)}` : '');
+  if ((m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return ok(m[1], m[2], m[3]);
+  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/))) return ok(m[3], m[2], m[1]);
+  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})$/))) return ok(`20${m[3]}`, m[2], m[1]);
+  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})$/))) return ok(new Date().getFullYear(), m[2], m[1]);
+  return '';
+}
 
 // Uma linha por estudante: link do Padlet e, opcionalmente, nome e orientador (em qualquer ordem, separados por ; | tab ou -).
 function lerLinhas(texto) {
@@ -94,13 +105,13 @@ app.get('/api/rubrica', (_req, res) => res.json({ criterios: CRITERIOS, total: T
 
 // ---------- bancas (noites) ----------
 app.get('/api/noites', async (_req, res) => {
-  try { const base = await db.ler(); res.json(Object.values(base.noites).sort((a, b) => String(b.data || b.criadaEm).localeCompare(String(a.data || a.criadaEm))).map((n) => ({ id: n.id, titulo: n.titulo, data: n.data, estudantes: n.estudantes.length, analisados: n.estudantes.filter((e) => e.analise).length, concluidos: n.estudantes.filter((e) => e.aoVivo?.concluida).length }))); } catch (e) { erro(res, e); }
+  try { const base = await db.ler(); res.json(Object.values(base.noites).sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999')) || String(a.criadaEm).localeCompare(String(b.criadaEm))).map((n) => ({ id: n.id, titulo: n.titulo, data: n.data, estudantes: n.estudantes.length, analisados: n.estudantes.filter((e) => e.analise).length, concluidos: n.estudantes.filter((e) => e.aoVivo?.concluida).length }))); } catch (e) { erro(res, e); }
 });
 app.post('/api/noites', async (req, res) => {
   try {
     const linhas = lerLinhas(req.body?.linhas);
     if (!linhas.length) throw falha('Cole pelo menos um link de Padlet.');
-    const n = { id: novoId(), titulo: curto(req.body?.titulo, 120) || 'Banca', data: curto(req.body?.data, 20), criadaEm: new Date().toISOString(), estudantes: linhas.map((x, i) => novoEstudante(x, i + 1)) };
+    const n = { id: novoId(), titulo: curto(req.body?.titulo, 120) || 'Banca', data: normalizarData(req.body?.data), criadaEm: new Date().toISOString(), estudantes: linhas.map((x, i) => novoEstudante(x, i + 1)) };
     blocosPadrao(n);
     await db.alterar((base) => { base.noites[n.id] = n; });
     res.json({ id: n.id, estudantes: n.estudantes.length });
@@ -115,7 +126,7 @@ app.put('/api/noites/:id', async (req, res) => {
     await db.alterar((base) => {
       const n = base.noites[req.params.id];
       if (req.body.titulo !== undefined) n.titulo = curto(req.body.titulo, 120);
-      if (req.body.data !== undefined) n.data = curto(req.body.data, 20);
+      if (req.body.data !== undefined) n.data = normalizarData(req.body.data);
       if (Array.isArray(req.body.ordem)) { req.body.ordem.forEach((eid, i) => { const e = n.estudantes.find((x) => x.id === eid); if (e) e.ordem = i + 1; }); blocosPadrao(n); }
       if (req.body.blocos && typeof req.body.blocos === 'object') { n.blocosManuais = true; for (const e of n.estudantes) if ([1, 2].includes(Number(req.body.blocos[e.id]))) e.bloco = Number(req.body.blocos[e.id]); }
     });
@@ -213,6 +224,7 @@ async function enfileirar(nid, ids, { ler, forcar, cfg }) {
 // Ao reiniciar, o que estava em andamento foi interrompido.
 // Também atualiza dados antigos: identificação pelo cabeçalho e campos que a IA tinha preenchido com comentários.
 db.alterar((base) => {
+  for (const n of Object.values(base.noites || {})) { const d = normalizarData(n.data); if (n.data && d && d !== n.data) n.data = d; }
   for (const n of Object.values(base.noites || {})) for (const e of n.estudantes || []) {
     if (e.status) { e.status = null; e.erroProc = 'Interrompido porque o servidor reiniciou. Clique em ↻ para refazer.'; }
     const a = e.analise?.conteudo?.estudante || {};
@@ -283,4 +295,4 @@ app.post('/api/padlet/testar', async (req, res) => {
 });
 
 if (require.main === module) app.listen(PORT, () => console.log(`Banca do Portfólio TEDPRO em http://localhost:${PORT}`));
-module.exports = { app, lerLinhas };
+module.exports = { app, lerLinhas, normalizarData };

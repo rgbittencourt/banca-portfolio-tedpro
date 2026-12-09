@@ -45,7 +45,7 @@
     return d;
   }
   const rubrica = async () => (RUBRICA = RUBRICA || await api('/api/rubrica'));
-  const dataBR = (d) => { if (!d) return ''; const [a, m, dia] = String(d).slice(0, 10).split('-'); return dia ? `${dia}/${m}/${a}` : d; };
+  const dataBR = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(d || ''); };
   const quando = (d) => { try { return new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
   const psTag = (ps) => (ps && ps.length ? ` <span class="ps">[${ps.join(', ')}]</span>` : '');
   function erroNaTela(e) { app.innerHTML = `<div class="card"><div class="erro-box">${esc(e.message)}</div><div class="barra-ferr"><a class="btn sec" href="#/">Voltar ao início</a></div></div>`; }
@@ -57,7 +57,7 @@
     app.innerHTML = `
       <div class="card"><h2>Nova banca</h2>
         <div class="hint">Cole os links dos Padlets, <b>um estudante por linha</b>, na ordem de apresentação. Pode acrescentar o nome e o orientador na mesma linha (ex.: <code>Denise Botelho Lage ; https://padlet.com/... ; Prof. Luís</code>). Sem nome, o app descobre pelo Padlet.</div>
-        <div class="grade2" style="margin-top:6px"><div><label for="nTitulo">Nome da banca</label><input type="text" id="nTitulo" placeholder="Ex.: Noite 10/12 · Bloco único"></div><div><label for="nData">Data da banca</label><input type="text" id="nData" placeholder="2026-12-10" pattern="\\d{4}-\\d{2}-\\d{2}"></div></div>
+        <div class="grade2" style="margin-top:6px"><div><label for="nTitulo">Nome da banca</label><input type="text" id="nTitulo" placeholder="Ex.: Noite 10/12 · Bloco único"></div><div><label for="nData">Data da banca</label><input type="date" id="nData"></div></div>
         <label for="nLinhas">Links dos Padlets</label><textarea id="nLinhas" rows="7" placeholder="https://padlet.com/..."></textarea>
         <div class="barra-ferr"><button class="btn ouro" id="criar">Criar banca e analisar</button><span class="hint">A leitura e a análise começam logo em seguida, um estudante por vez.</span></div><div id="stCriar" class="status"></div></div>
       ${noites.length ? `<div class="card"><h2>Buscar estudante</h2><div class="hint">Todas as análises ficam salvas. Procure por nome, título, orientador ou matrícula em todas as bancas.</div><input type="text" id="busca" placeholder="Digite parte do nome ou do título" style="margin-top:8px"><div id="resBusca"></div></div>
@@ -107,7 +107,7 @@
         <div style="overflow:auto;margin-top:12px"><table class="lista-est"><thead><tr><th>Ordem</th><th>Bloco</th><th>Estudante</th><th>Padlet</th><th>Situação</th><th>Antes da banca</th><th>Nota (de 10)</th><th></th></tr></thead><tbody>${n.estudantes.map(linha).join('')}</tbody></table></div>
         <div class="hint" style="margin-top:6px">A nota soma as sugestões da análise (C2 a C7) e o que você marcou ao vivo. C1 (organização e tempo) e C8 (clareza) só se avaliam na apresentação.</div></div>
       <div class="card no-print"><h2>Acrescentar estudantes</h2><textarea id="maisLinhas" rows="3" placeholder="Um link de Padlet por linha (com nome e orientador, se quiser)"></textarea><div class="barra-ferr"><button class="btn sec" id="acrescentar">Acrescentar</button></div>
-        <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Renomear a banca</summary><div class="grade2"><div><label>Nome</label><input type="text" id="eTitulo" value="${esc(n.titulo)}"></div><div><label>Data</label><input type="text" id="eData" value="${esc(n.data || '')}" placeholder="2026-12-10"></div></div><div class="barra-ferr"><button class="btn sec peq" id="salvarNoite">Salvar</button></div></details></div>`;
+        <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Renomear a banca</summary><div class="grade2"><div><label>Nome</label><input type="text" id="eTitulo" value="${esc(n.titulo)}"></div><div><label for="eData">Data</label><input type="date" id="eData" value="${esc(n.data || '')}"></div></div><div class="barra-ferr"><button class="btn sec peq" id="salvarNoite">Salvar</button></div></details></div>`;
     const ids = n.estudantes.map((e) => e.id);
     app.querySelectorAll('[data-mover]').forEach((b) => (b.onclick = async () => {
       const eid = b.closest('tr').dataset.id; const i = ids.indexOf(eid); const j = i + Number(b.dataset.mover);
